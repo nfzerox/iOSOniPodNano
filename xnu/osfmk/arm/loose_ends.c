@@ -434,16 +434,20 @@ kern_return_t copypv(addr64_t src64, addr64_t snk64, unsigned int size, int whic
         snk64 = phys_to_virt(snk64);
 
     /*
-     * If it's a kernel copy, use ovbcopy. 
+     * Unless cppvKmap is set, the virtual side is a user address. Reach it
+     * through copyout/copyin so a non-resident or copy-on-write page is
+     * faulted in and a bad address returns an error. The previous code
+     * tested the same condition twice: physical->user fell through to
+     * bcopy (a kernel data abort when the user page was not resident) and
+     * user->physical called copyout with source and sink swapped.
      */
-    if (!(which & (cppvKmap | cppvPsrc)))
-        copyout(src64, snk64, size);
-    else if (!(which & (cppvKmap | cppvPsrc)))
-        copyin(src64, snk64, size);
-    else
-        bcopy(src64, snk64, size);
-
-    return KERN_SUCCESS;
+    if (bothphys || (which & cppvKmap)) {
+        bcopy((void *) (uintptr_t) src64, (void *) (uintptr_t) snk64, size);
+        return KERN_SUCCESS;
+    }
+    if (which & cppvPsrc)
+        return copyout((void *) (uintptr_t) src64, (user_addr_t) snk64, size) ? KERN_FAILURE : KERN_SUCCESS;
+    return copyin((user_addr_t) src64, (void *) (uintptr_t) snk64, size) ? KERN_FAILURE : KERN_SUCCESS;
 }
 
 void bzero_phys_nc(addr64_t src64, uint32_t bytes)
