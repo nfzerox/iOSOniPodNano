@@ -114,9 +114,9 @@ EnterARM(machine_load_context)
     /* Set thread */
     mcr     p15, 0, r0, c13, c0, 4
 
-    /* Set cthread value */
+    /* Set cthread value (TPIDRURO), as Switch_context does */
     ldr     r1, [r0, MACHINE_THREAD_CTHREAD_SELF]
-    mrc     p15, 0, r2, c13, c0, 3
+    mcr     p15, 0, r1, c13, c0, 3
 
     /* Load registers and go. */
     ldr     r3, [r0, TH_PCB_ISS]
