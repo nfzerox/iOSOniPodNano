@@ -59,6 +59,7 @@
 
 #include <mach/boolean.h>
 #include <mach/thread_switch.h>
+#include <pexpert/pexpert.h>
 #include <ipc/ipc_port.h>
 #include <ipc/ipc_space.h>
 #include <kern/counters.h>
@@ -226,6 +227,25 @@ thread_switch(
 	mach_port_name_t		thread_name = args->thread_name;
 	int						option = args->option;
 	mach_msg_timeout_t		option_time = args->option_time;
+	uint32_t				option_scale = 1000*NSEC_PER_USEC;
+
+	/*
+	 * iOS 7+ libplatform/libdispatch pass options 3-5. Rejecting them makes a
+	 * contended os_lock spin without yielding, so a high priority waiter can
+	 * starve the lock owner forever. Map them onto their classic equivalents.
+	 */
+	if (option >= SWITCH_OPTION_DISPATCH_CONTENTION && option <= SWITCH_OPTION_OSLOCK_WAIT) {
+		static uint32_t	seen;
+
+		if (!(seen & (1U << option))) {
+			seen |= 1U << option;
+			kprintf("[N31-LOCKFIX] thread_switch option %d time %u\n", option, option_time);
+		}
+		if (option == SWITCH_OPTION_DISPATCH_CONTENTION)
+			option_scale = NSEC_PER_USEC;
+		option = (option == SWITCH_OPTION_OSLOCK_DEPRESS) ?
+					SWITCH_OPTION_DEPRESS : SWITCH_OPTION_WAIT;
+	}
 
     /*
      *	Process option.
@@ -301,7 +321,7 @@ thread_switch(
 
 			if (option == SWITCH_OPTION_WAIT)
 				assert_wait_timeout((event_t)assert_wait_timeout, THREAD_ABORTSAFE,
-														option_time, 1000*NSEC_PER_USEC);
+														option_time, option_scale);
 			else
 			if (option == SWITCH_OPTION_DEPRESS)
 				thread_depress_ms(option_time);
@@ -319,7 +339,7 @@ thread_switch(
 	}
 		
 	if (option == SWITCH_OPTION_WAIT)
-		assert_wait_timeout((event_t)assert_wait_timeout, THREAD_ABORTSAFE, option_time, 1000*NSEC_PER_USEC);
+		assert_wait_timeout((event_t)assert_wait_timeout, THREAD_ABORTSAFE, option_time, option_scale);
 	else
 	if (option == SWITCH_OPTION_DEPRESS)
 		thread_depress_ms(option_time);
